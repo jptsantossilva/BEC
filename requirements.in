@@ -15,6 +15,6 @@ pyyaml==6.0.3
 requests==2.33.0
 schedule==1.2.2
 scheduler==0.8.8
-streamlit==1.54.0
+streamlit==1.66.1
 streamlit-authenticator==0.4.2
 ta==0.11.0

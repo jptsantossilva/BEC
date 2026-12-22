@@ -1,8 +1,11 @@
+from pathlib import Path
+
 from streamlit.testing.v1 import AppTest
 
 
 def test_login_page_renders_without_authentication_errors():
-    app = AppTest.from_file("dashboard.py", default_timeout=10)
+    dashboard = Path(__file__).resolve().parents[2] / "dashboard.py"
+    app = AppTest.from_file(str(dashboard), default_timeout=10)
 
     app.run()
 

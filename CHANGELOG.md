@@ -2,6 +2,11 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [2026-12-22]
+- Dependency Security - Updated the Python runtime and documentation dependencies covered by the Dependabot remediation plan. The updated locks address 180 reported alerts, including nine critical alerts.
+- Dashboard - Upgraded Streamlit and Pillow and removed GitPython from the runtime lock. Rebuild existing Python environments from the lock to remove obsolete packages.
+- Security Follow-up - Pillow alert #332 and PyJWT alert #242 remain under review. The documentation dependency audit reports zero vulnerabilities.
+
 ## [2026-11-17]
 - Market Data - Updated BTC Supply in Profit/Loss to use Bitview's `day1` endpoint and date series, validate aligned indexes, and recover missing completed days after the API format change.
 
