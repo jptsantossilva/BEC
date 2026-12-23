@@ -2,6 +2,10 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [2026-12-23]
+- Market Analysis - Added interactive Bitcoin indicator charts with raw values, risk zones and daily incremental Bitview updates stored in SQLite.
+- Macro On-Chain Risk - Added an equal-weight index with eight selectable indicators, a contributions table and automatic chart updates. SQLite saves each user's selection across sessions and restarts.
+
 ## [2026-12-22]
 - Dependency Security - Updated the Python runtime and documentation dependencies covered by the Dependabot remediation plan. The updated locks address 180 reported alerts, including nine critical alerts.
 - Dashboard - Upgraded Streamlit and Pillow and removed GitPython from the runtime lock. Rebuild existing Python environments from the lock to remove obsolete packages.

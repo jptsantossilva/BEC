@@ -154,6 +154,10 @@ def test_new_install_disables_exchange_dependent_jobs(tmp_path):
             "orders_reconcile",
         }
         assert test_conn.execute(
+            "SELECT script, cadence, enabled FROM Job_Schedules WHERE name=?",
+            ("btc_cycle_indicators_1d",),
+        ).fetchone() == ("update_bitcoin_cycle.py", "1d", 1)
+        assert test_conn.execute(
             "SELECT COUNT(*) FROM Exchanges WHERE Enabled=1 OR Is_Default=1"
         ).fetchone()[0] == 0
     finally:

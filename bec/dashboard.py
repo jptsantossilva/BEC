@@ -3,6 +3,7 @@ import os
 import time
 import hashlib
 import secrets
+from functools import partial
 from urllib.parse import urlparse
 
 import streamlit as st
@@ -12,6 +13,9 @@ from streamlit.runtime.scriptrunner_utils.script_run_context import get_script_r
 import streamlit_authenticator as stauth
 
 from streamlit_authenticator.utilities.exceptions import LoginError
+
+from bec.market_indicators.macro_page import render_macro_page
+from bec.market_indicators.cycle_pages import CYCLE_INDICATORS, render_cycle_indicator
 
 import bec.update as update
 import bec.utils.config as config
@@ -394,6 +398,20 @@ def set_pages():
         default=False,
     )
 
+    macro_risk_page = st.Page(
+        render_macro_page, title="Macro On-Chain Risk", icon=":material/analytics:",
+        url_path="bitcoin_macro_onchain_risk",
+    )
+    bitcoin_cycle_pages = {
+        indicator.url_path: st.Page(
+            partial(render_cycle_indicator, indicator),
+            title=indicator.title,
+            icon=":material/analytics:",
+            url_path=indicator.url_path,
+        )
+        for indicator in CYCLE_INDICATORS
+    }
+
     pages_by_url_path = {
         "logout": logout_page,
         "user": user_page,
@@ -406,6 +424,8 @@ def set_pages():
         "monte_carlo_analysis": monte_carlo_analysis,
         "market_indicators_dashboard": market_indicators_dashboard,
         "bitcoin_supply_profit_loss": bitcoin_supply_profit_loss,
+        "bitcoin_macro_onchain_risk": macro_risk_page,
+        **bitcoin_cycle_pages,
     }
     if st.session_state.pop("redirect_to_dashboard_after_login", False):
         st.switch_page("pages/trading.py")
@@ -421,7 +441,9 @@ def set_pages():
     trading_pages = [trading, balances, scheduled_jobs]
     strategy_pages = [strategy_builder]
     backtesting_pages = [backtesting_settings, backtesting_results, monte_carlo_analysis]
-    market_analysis_pages = [market_indicators_dashboard, bitcoin_supply_profit_loss]
+    market_analysis_pages = [
+        market_indicators_dashboard, macro_risk_page, bitcoin_supply_profit_loss, *bitcoin_cycle_pages.values()
+    ]
     page_dict = {}
     if st.session_state.authentication_status:
         if role in ["Trading", "Admin"]:
@@ -432,7 +454,7 @@ def set_pages():
             page_dict["Market Analysis"] = market_analysis_pages
 
     if page_dict or account_pages:
-        pg = st.navigation({"Account": account_pages} | page_dict)
+        pg = st.navigation({"Account": account_pages} | page_dict, expanded=True)
         pg.run()
     else:
         pg = st.navigation(
@@ -446,8 +468,7 @@ def set_pages():
                 backtesting_settings,
                 backtesting_results,
                 monte_carlo_analysis,
-                market_indicators_dashboard,
-                bitcoin_supply_profit_loss,
+                *market_analysis_pages,
             ],
             position="hidden",
         )

@@ -5783,6 +5783,89 @@ def _ensure_onchain_btc_supply_profit_loss_columns(connection):
             )
 
 
+def get_latest_bitcoin_cycle_date() -> str | None:
+    return _get_conn().execute("SELECT MAX(date) FROM Onchain_Btc_Cycle_History").fetchone()[0]
+
+
+def get_bitcoin_cycle_history(end: str) -> pd.DataFrame:
+    return pd.read_sql_query(
+        """
+        SELECT date, price, mvrv, puell_multiple, lth_sopr_24h, sth_mvrv, retrieved_at
+        FROM Onchain_Btc_Cycle_History WHERE date < ? ORDER BY date
+        """,
+        _get_conn(),
+        params=(end,),
+        parse_dates={"date": {"utc": True}, "retrieved_at": {"utc": True}},
+        index_col="date",
+    )
+
+
+def insert_bitcoin_cycle_observations(history: pd.DataFrame) -> int:
+    if history.empty:
+        return 0
+    values = history[["price", "mvrv", "puell_multiple", "lth_sopr_24h", "sth_mvrv"]]
+    retrieved_at = history.attrs["retrieved_at"].isoformat()
+    rows = (
+        (date.date().isoformat(), *observations, retrieved_at)
+        for date, *observations in values.itertuples()
+    )
+    connection = _get_conn()
+    with connection:
+        cursor = connection.executemany(
+            """
+            INSERT INTO Onchain_Btc_Cycle_History
+                (date, price, mvrv, puell_multiple, lth_sopr_24h, sth_mvrv, retrieved_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(date) DO NOTHING
+            """,
+            rows,
+        )
+        return cursor.rowcount
+
+
+def get_bitcoin_macro_history(end: str) -> pd.DataFrame:
+    return pd.read_sql_query(
+        """
+        SELECT date, mvrv_z, rhodl_ratio, terminal_price, market_cap, thermo_cap, retrieved_at
+        FROM Onchain_Btc_Macro_History WHERE date < ? ORDER BY date
+        """,
+        _get_conn(), params=(end,),
+        parse_dates={"date": {"utc": True}, "retrieved_at": {"utc": True}},
+        index_col="date",
+    )
+
+
+def save_bitcoin_macro_observations(history: pd.DataFrame) -> int:
+    retrieved_at = history.attrs["retrieved_at"].isoformat()
+    rows = (
+        (day.date().isoformat(), *values, retrieved_at)
+        for day, *values in history[[
+            "mvrv_z", "rhodl_ratio", "terminal_price", "market_cap", "thermo_cap"
+        ]].itertuples()
+    )
+    connection = _get_conn()
+    with connection:
+        return connection.executemany(
+            """
+            INSERT INTO Onchain_Btc_Macro_History
+                (date, mvrv_z, rhodl_ratio, terminal_price, market_cap, thermo_cap, retrieved_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(date) DO UPDATE SET
+                mvrv_z = COALESCE(mvrv_z, excluded.mvrv_z),
+                rhodl_ratio = COALESCE(rhodl_ratio, excluded.rhodl_ratio),
+                terminal_price = COALESCE(terminal_price, excluded.terminal_price),
+                market_cap = COALESCE(market_cap, excluded.market_cap),
+                thermo_cap = COALESCE(thermo_cap, excluded.thermo_cap),
+                retrieved_at = excluded.retrieved_at
+            WHERE (mvrv_z IS NULL AND excluded.mvrv_z IS NOT NULL)
+               OR (rhodl_ratio IS NULL AND excluded.rhodl_ratio IS NOT NULL)
+               OR (terminal_price IS NULL AND excluded.terminal_price IS NOT NULL)
+               OR (market_cap IS NULL AND excluded.market_cap IS NOT NULL)
+               OR (thermo_cap IS NULL AND excluded.thermo_cap IS NOT NULL)
+            """, rows,
+        ).rowcount
+
+
 def get_onchain_btc_supply_profit_loss() -> pd.DataFrame:
     connection = _get_conn()
     connection.execute(sql_create_onchain_btc_supply_profit_loss_table)
@@ -6364,6 +6447,14 @@ DEFAULT_JOB_SCHEDULES = [
         "BTC Supply in Profit/Loss macro on-chain alert.",
     ),
     (
+        "btc_cycle_indicators_1d",
+        "update_bitcoin_cycle.py",
+        "",
+        "1d",
+        1,
+        "Refresh Bitcoin cycle indicator history from Bitview.",
+    ),
+    (
         RECONCILIATION_JOB,
         "reconcile_orders.py",
         "",
@@ -6459,6 +6550,8 @@ def migrate_config_to_db():
 
 # create tables
 def create_tables(*, new_database: bool = False):
+    from bec.db.bitcoin_cycle_schema import create_bitcoin_cycle_history, create_bitcoin_macro_history
+
     connection = _get_conn()
     with connection:
 
@@ -6578,6 +6671,10 @@ def create_tables(*, new_database: bool = False):
             "CREATE INDEX IF NOT EXISTS idx_monte_carlo_jobs_active_exchange ON Monte_Carlo_Jobs(Exchange_Id, status, created_at)",
         ):
             connection.execute(statement)
+
+        if new_database:
+            create_bitcoin_cycle_history(connection)
+            create_bitcoin_macro_history(connection)
 
         # Versioned migrations are handled by ``bec.db.migrations`` before this
         # compatibility initializer runs. Legacy dated SQL scripts remain in the

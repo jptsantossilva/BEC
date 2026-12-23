@@ -184,3 +184,14 @@ def test_summary_aggregation_and_dataframe(monkeypatch):
     assert df.iloc[1]["name"] == "BTC Supply Profit/Loss - Bottom"
     assert df.iloc[1]["signal_group"] == "Bottom"
     assert df.iloc[1]["historical_data"] == "/bitcoin_supply_profit_loss"
+
+
+def test_supply_trends_require_30_consecutive_days(monkeypatch):
+    _use_memory_db(monkeypatch)
+    data = _sample_rows(list(range(40, 71)))
+    monkeypatch.setattr(spl, "load_cached_supply_profit_loss", lambda: data)
+    top, bottom = summary.summarize_btc_supply_profit_loss()
+    assert top.trend == tuple(range(41, 71))
+    assert bottom.trend == tuple(range(59, 29, -1))
+    data.drop(index=5, inplace=True)
+    assert all(not row.trend for row in summary.summarize_btc_supply_profit_loss())

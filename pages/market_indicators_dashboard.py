@@ -1,108 +1,130 @@
+"""Daily Market Analysis overview."""
+
 import pandas as pd
 import streamlit as st
 
-from bec.market_indicators.summary import (
-    aggregate_summary_metrics,
-    get_market_indicator_summaries,
-    summaries_to_dataframe,
+from bec.market_indicators.cycle_pages import (
+    CYCLE_INDICATORS, render_history_setup, utc_today,
 )
+from bec.market_indicators.macro_page import (
+    selected_components, selected_history, render_component_table, render_risk_scale, render_score, risk_group, score_text,
+)
+from bec.market_indicators.macro_risk import component_ranks, risk_label
+from bec.market_indicators.summary import get_market_indicator_summaries
 from bec.page_config import configure_page
 
 
-POSITIVE_BG = "#8FBC8F"
-NEGATIVE_BG = "#E9967A"
+COLORS = {"Low": "green", "Neutral": "gray", "High": "red"}
 
 
-configure_page(page_title="Market Indicators")
+def _cards(history, last, risks):
+    score = history.at[last, "macro_risk"]
+    group = risk_group(score)
+    counts = risks.map(risk_group).value_counts()
+    recent = history.loc[last - pd.Timedelta(days=29):last]
+    st.caption(f"Bitview · Daily close {last:%Y-%m-%d} UTC · 30-day trends")
+    with st.container(key="market_cards"):
+        cards = st.columns(4, gap="small")
+        for card, column, label, value in (
+            (cards[0], "price", "BTC Price", f"${history.at[last, 'price']:,.0f}"),
+            (cards[1], "macro_risk", "Macro On-Chain Risk", score_text(score)),
+        ):
+            series = recent[column]
+            card.metric(label, value, border=True, height=160, chart_type="area",
+                        chart_data=series.tolist() if len(series) > 1 and series.notna().all() else None)
+        with cards[2].container(border=True, height=160):
+            st.markdown(":small[Market Valuation]")
+            st.markdown(f"**{risk_label(score)}**")
+            render_risk_scale(score)
+        with cards[3].container(border=True, height=160):
+            st.markdown(":small[Risk Alignment]", help=(
+                "Each selected indicator counts once. Low is below 0.30, high starts at 0.70. "
+                "The count matches the weighted index’s group. Indicators can be correlated."
+            ))
+            st.markdown(f"**{counts.get(group, 0)} of {len(risks)} {group.lower()}**")
+            st.markdown(" · ".join(
+                f":{color}[{counts.get(name, 0)} {name.lower()}]" for name, color in COLORS.items()
+            ))
 
-st.header("Market Indicators")
-st.caption(
-    "Consolidated view of bull and bear market signals across market analysis "
-    "indicators."
-)
 
-summaries = get_market_indicator_summaries()
-table = summaries_to_dataframe(summaries)
-
-if table.empty:
-    st.info("No market indicators are configured yet.")
-    st.stop()
-
-
-def _signal_style(value: str) -> str:
-    if value == "Hit":
-        return f"background-color: {POSITIVE_BG}"
-    if value == "Not hit":
-        return f"background-color: {NEGATIVE_BG}"
-    return ""
-
-
-def _render_signal_grid(title: str, signal_group: str) -> None:
-    group_metrics = aggregate_summary_metrics(summaries, signal_group=signal_group)
-    group_df = table[table["signal_group"] == signal_group].copy()
-
-    st.subheader(title)
-    if group_df.empty:
-        st.info(f"No {signal_group.lower()} signals are configured yet.")
-        return
-
-    st.caption(f"Hit: {group_metrics['active_signals']}")
-    try:
-        progress_value = float(group_metrics["average_progress"].replace("%", "")) / 100
-    except ValueError:
-        progress_value = 0.0
-    st.progress(
-        value=min(max(progress_value, 0.0), 1.0),
-        text=f"Average Progress: {group_metrics['average_progress']}",
-        width=200,)
-
-    display = group_df[
-        [
-            "#",
-            "name",
-            "category",
-            "current",
-            "reference",
-            "signal",
-            "distance_to_hit",
-            "progress",
-            "status",
-            "historical_data",
-        ]
-    ].rename(
-        columns={
-            "name": "Indicator",
-            "category": "Category",
-            "current": "Current",
-            "reference": "Reference",
-            "signal": "Signal",
-            "distance_to_hit": "Distance",
-            "progress": "Progress",
-            "status": "Status",
-            "historical_data": "Historical Data",
-        }
-    )
-    display["Progress"] = pd.to_numeric(display["Progress"], errors="coerce").fillna(0.0)
-
-    styled = display.style.map(_signal_style, subset=["Signal"])
+def _supply_table(signals):
+    rows = []
+    for item in signals:
+        status = ("Hit" if item.hit else "Not hit") if item.available else "Unavailable"
+        rows.append({
+            "Signal": f".{item.detail_url}",
+            "Date (UTC)": item.latest_date,
+            "Current": item.current,
+            "Trend": list(item.trend),
+            "Reference": item.reference,
+            "Progress": item.progress_pct if item.available else None,
+            "Status": [status],
+        })
+    # Both signals share a URL, so format their link labels by row.
+    table = pd.DataFrame(rows).style
+    for index, item in enumerate(signals):
+        table.format(lambda _, label=item.signal_group: label, subset=([index], ["Signal"]))
     st.dataframe(
-        styled,
-        width="stretch",
-        hide_index=True,
+        table, hide_index=True, width="stretch", row_height=42,
         column_config={
-            "Progress": st.column_config.ProgressColumn(
-                "Progress",
-                format="%.2f%%",
-                min_value=0.0,
-                max_value=100.0,
+            "Signal": st.column_config.LinkColumn(),
+            "Current": st.column_config.TextColumn(width=210),
+            "Trend": st.column_config.AreaChartColumn(
+                "30d trend", color="auto-inverse", width=140,
+                help="Top tracks supply in profit. Bottom tracks supply in loss. Requires 30 consecutive days.",
             ),
-            "Historical Data": st.column_config.LinkColumn(
-                "Historical Data",
-                display_text="Historical Data",
+            "Progress": st.column_config.ProgressColumn(
+                min_value=0, max_value=100, format="%.2f%%", color="#6472da", width=150,
+                help="Progress toward the signal threshold.",
+            ),
+            "Status": st.column_config.MultiselectColumn(
+                options=["Hit", "Not hit", "Unavailable"], color=["orange", "blue", "gray"],
             ),
         },
     )
 
 
-_render_signal_grid("Top Signals", "Top")
-_render_signal_grid("Bottom Signals", "Bottom")
+def _render_cycle_indicators():
+    today = utc_today()
+    history = selected_history(today)
+    if history.empty:
+        render_history_setup(today, include_supply=True)
+        return
+    last = render_score(history, today, overview=True)
+    if last is not None:
+        risks = component_ranks(history.loc[[last]])[list(selected_components())].iloc[0] / 100
+        _cards(history, last, risks)
+    if any(history.attrs.get(key) for key in ("macro_incomplete", "cycle_delayed", "supply_missing")):
+        render_history_setup(today, include_supply=True)
+    with st.container(border=True):
+        with st.container(horizontal=True, vertical_alignment="center", horizontal_alignment="distribute"):
+            st.subheader("On-Chain Metrics", width="content")
+            st.markdown("[Risk history and contributions ↗](./bitcoin_macro_onchain_risk)", width="content")
+        render_component_table(history, last)
+    with st.expander("Other indicators"):
+        render_component_table(history, last, other=True)
+
+
+configure_page(page_title="Market Indicators")
+st.header("Market Indicators")
+st.html("""
+<style>
+.st-key-market_cards [data-testid="stColumn"]:first-child {--trend:#4482df}
+.st-key-market_cards [data-testid="stColumn"]:nth-child(2) {--trend:#8972ed}
+.st-key-market_cards .mark-line path {stroke:var(--trend)}
+.st-key-market_cards .mark-area path {fill:var(--trend);fill-opacity:0.14}
+.st-key-market_cards [data-testid="stMarkdownContainer"] strong {font-size:1.15rem}
+@media (max-width: 1200px) {
+  .st-key-market_cards [data-testid="stColumn"] {min-width: min(100%, 235px); flex: 1 1 42%}
+}
+</style>
+""")
+_render_cycle_indicators()
+
+signals = get_market_indicator_summaries()
+hits = sum(item.available and item.hit for item in signals)
+with st.expander(f"Supply signals · {hits} active"):
+    if signals:
+        _supply_table(signals)
+    else:
+        st.info("No supply signals are configured yet.")

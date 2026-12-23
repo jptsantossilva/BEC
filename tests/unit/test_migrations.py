@@ -470,6 +470,8 @@ def test_cli_dry_run_and_backup_apply(tmp_path, capsys):
         "11:repair_backtesting_exchange_context",
         "12:okx_display_name",
         "13:retire_okx_demo",
+        "14:bitcoin_cycle_history",
+        "15:bitcoin_macro_history",
     ]
 
     assert migration_cli(["--database", str(database), "--apply"]) == 2
@@ -481,3 +483,22 @@ def test_cli_dry_run_and_backup_apply(tmp_path, capsys):
     apply_report = loads(capsys.readouterr().out)
     assert apply_report["mode"] == "apply"
     assert Path(apply_report["backup_path"]).is_file()
+
+
+def test_macro_upgrade_preserves_v14_history_and_is_idempotent(tmp_path):
+    from bec.db.migrations.registry import MIGRATIONS
+
+    path = tmp_path / "v14.db"
+    _create_database(path)
+    with sqlite3.connect(path) as connection:
+        apply_pending_migrations(connection, MIGRATIONS[:14], allow_rebuild=True)
+        connection.execute(
+            "INSERT INTO Onchain_Btc_Cycle_History(date, price, retrieved_at) VALUES (?, ?, ?)",
+            ("2024-01-01", 42000, "2024-01-02T00:00:00+00:00"),
+        )
+        connection.commit()
+        applied = prepare_startup_migrations(connection, MIGRATIONS[:15], new_database=False)
+        assert [m.name for m in applied] == ["bitcoin_macro_history"]
+        assert not prepare_startup_migrations(connection, MIGRATIONS[:15], new_database=False)
+        assert connection.execute("SELECT price FROM Onchain_Btc_Cycle_History").fetchone() == (42000,)
+        assert connection.execute("SELECT COUNT(*) FROM Onchain_Btc_Macro_History").fetchone() == (0,)

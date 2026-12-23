@@ -18,6 +18,7 @@ from bec.db.backtesting_context_schema import (
     apply_backtesting_context_schema,
     validate_backtesting_context_schema,
 )
+from bec.db.bitcoin_cycle_schema import create_bitcoin_cycle_history, create_bitcoin_macro_history
 from bec.db.exchange_schema import (
     apply_exchange_aware_schema,
     register_kraken_public_exchange,
@@ -215,5 +216,19 @@ MIGRATIONS = (
         apply=_retire_okx_demo,
         validate=validate_retire_okx_demo,
         signature="bec-retire-okx-demo-v1",
+    ),
+    Migration(
+        version=14,
+        name="bitcoin_cycle_history",
+        kind=MigrationKind.ADDITIVE,
+        apply=create_bitcoin_cycle_history,
+        signature="bec-bitcoin-cycle-history-v1",
+    ),
+    Migration(
+        version=15,
+        name="bitcoin_macro_history",
+        kind=MigrationKind.ADDITIVE,
+        apply=create_bitcoin_macro_history,
+        signature="bec-bitcoin-macro-history-v1",
     ),
 )

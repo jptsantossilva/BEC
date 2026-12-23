@@ -25,6 +25,7 @@ class MarketIndicatorSummary:
     detail_page: str
     detail_url: str
     available: bool = True
+    trend: tuple[float, ...] = ()
 
 
 def _read_float_setting(name: str, default: float) -> float:
@@ -112,6 +113,14 @@ def summarize_btc_supply_profit_loss() -> list[MarketIndicatorSummary]:
         ]
 
     latest = data.iloc[-1]
+    recent = data.tail(30).set_index("date")
+    complete = recent.index.equals(pd.date_range(end=latest["date"], periods=30))
+
+    def trend(column):
+        if complete and recent[column].notna().all():
+            return tuple(recent[column].astype(float))
+        return ()
+
     profit = float(latest["percent_supply_in_profit"])
     loss = float(latest["percent_supply_in_loss"])
     top_hit = profit >= summary_top_threshold
@@ -161,6 +170,7 @@ def summarize_btc_supply_profit_loss() -> list[MarketIndicatorSummary]:
             reference=f">= {summary_top_threshold:.2f}%",
             hit=top_hit,
             distance_to_hit=f"{top_distance:.2f} p.p.",
+            trend=trend("percent_supply_in_profit"),
             progress_pct=round(top_progress, 2),
             status=top_status,
             latest_date=latest_date,
@@ -178,6 +188,7 @@ def summarize_btc_supply_profit_loss() -> list[MarketIndicatorSummary]:
             reference="Loss >= Profit",
             hit=bottom_hit,
             distance_to_hit=f"{distance_to_bottom:.2f} p.p.",
+            trend=trend("percent_supply_in_loss"),
             progress_pct=round(bottom_progress, 2),
             status=bottom_status,
             latest_date=latest_date,

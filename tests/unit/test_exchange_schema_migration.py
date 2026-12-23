@@ -112,6 +112,8 @@ def test_exchange_schema_rebuild_is_manual_and_backfills_binance(tmp_path):
         "11:repair_backtesting_exchange_context",
         "12:okx_display_name",
         "13:retire_okx_demo",
+        "14:bitcoin_cycle_history",
+        "15:bitcoin_macro_history",
     ]
     assert report.unresolved_legacy_symbols == ["UNKNOWNPAIR"]
 
@@ -129,6 +131,8 @@ def test_exchange_schema_rebuild_is_manual_and_backfills_binance(tmp_path):
         "11:repair_backtesting_exchange_context",
         "12:okx_display_name",
         "13:retire_okx_demo",
+        "14:bitcoin_cycle_history",
+        "15:bitcoin_macro_history",
     ]
     assert applied.unresolved_legacy_symbols == ["UNKNOWNPAIR"]
 
@@ -413,6 +417,8 @@ def test_kraken_metadata_migration_applies_automatically_after_version_two(tmp_p
             "repair_backtesting_exchange_context",
             "okx_display_name",
             "retire_okx_demo",
+            "bitcoin_cycle_history",
+            "bitcoin_macro_history",
         ]
         assert connection.execute(
             "SELECT Enabled, Is_Default FROM Exchanges WHERE Code='kraken'"
@@ -463,6 +469,8 @@ def test_okx_display_name_migration_preserves_demo_identity_and_settings(tmp_pat
         assert [migration.name for migration in applied] == [
             "okx_display_name",
             "retire_okx_demo",
+            "bitcoin_cycle_history",
+            "bitcoin_macro_history",
         ]
         assert connection.execute(
             "SELECT Name, Enabled, Quote_Asset FROM Exchanges WHERE Code='okx'"
@@ -505,7 +513,7 @@ def test_retire_okx_demo_archives_history_and_disarms_active_production(tmp_path
             connection, MIGRATIONS, allow_rebuild=False
         )
 
-        assert [migration.name for migration in applied] == ["retire_okx_demo"]
+        assert [migration.name for migration in applied] == ["retire_okx_demo", "bitcoin_cycle_history", "bitcoin_macro_history"]
         assert connection.execute(
             "SELECT Enabled, Is_Default, Buy_Enabled, Sell_Enabled "
             "FROM Exchanges WHERE Code='okx_demo'"
@@ -542,14 +550,14 @@ def test_retire_okx_demo_normalizes_residual_demo_run_mode(tmp_path):
             connection, MIGRATIONS, allow_rebuild=False
         )
 
-        assert [migration.name for migration in applied] == ["retire_okx_demo"]
+        assert [migration.name for migration in applied] == ["retire_okx_demo", "bitcoin_cycle_history", "bitcoin_macro_history"]
         assert connection.execute(
             "SELECT value FROM Settings WHERE name='run_mode'"
         ).fetchone() == ("test",)
 
 
 def test_upgrade_from_v7_runs_historical_okx_migrations_before_retirement(tmp_path):
-    database = tmp_path / "upgrade-v7-v13.db"
+    database = tmp_path / "upgrade-v7-latest.db"
     _create_legacy_database(database)
     with sqlite3.connect(database) as connection:
         apply_pending_migrations(connection, MIGRATIONS[:7], allow_rebuild=True)
@@ -558,7 +566,7 @@ def test_upgrade_from_v7_runs_historical_okx_migrations_before_retirement(tmp_pa
             connection, MIGRATIONS, allow_rebuild=False
         )
 
-        assert [migration.version for migration in applied] == [8, 9, 10, 11, 12, 13]
+        assert [migration.version for migration in applied] == [8, 9, 10, 11, 12, 13, 14, 15]
         assert connection.execute(
             "SELECT Enabled, Is_Default, Buy_Enabled, Sell_Enabled "
             "FROM Exchanges WHERE Code='okx_demo'"
@@ -628,6 +636,8 @@ def test_kraken_defaults_migration_preserves_existing_fee(tmp_path):
             "repair_backtesting_exchange_context",
             "okx_display_name",
             "retire_okx_demo",
+            "bitcoin_cycle_history",
+            "bitcoin_macro_history",
         ]
         assert connection.execute(
             "SELECT Commission_Value FROM Exchange_Backtesting_Settings "
@@ -670,6 +680,8 @@ def test_context_repair_restores_missing_monte_carlo_columns(tmp_path):
             "repair_backtesting_exchange_context",
             "okx_display_name",
             "retire_okx_demo",
+            "bitcoin_cycle_history",
+            "bitcoin_macro_history",
         ]
         columns = {
             row[1]
